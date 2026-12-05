@@ -16,6 +16,7 @@ transformers<5 # test: tolerate_version
 scikit-learn
 lxml
 pyteomics
+safetensors
 
 alphabase>=1.5.0 # test: tolerate_version
 alpharaw>=0.2.0 # test: tolerate_version

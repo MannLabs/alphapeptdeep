@@ -1,6 +1,7 @@
 import os
 import io
 import sys
+import hashlib
 import pandas as pd
 import urllib
 import shutil
@@ -57,6 +58,14 @@ def get_model_url() -> str:
     return global_settings["model_url"]
 
 
+def get_model_sha256() -> str:
+    """Get the expected SHA256 digest of the pretrained model zip.
+
+    An empty string disables verification.
+    """
+    return global_settings.get("model_zip_sha256", "") or ""
+
+
 def get_model_zip_file_path() -> str:
     """Get the full path to the model zip file dynamically from settings."""
     return os.path.join(get_pretrain_dir(), get_local_model_zip_name())
@@ -83,12 +92,48 @@ def get_model_download_instructions() -> str:
     )
 
 
+def _sha256_of_file(filename: str) -> str:
+    digest = hashlib.sha256()
+    with open(filename, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _verify_sha256(filename: str, expected_sha256: str) -> None:
+    expected_sha256 = expected_sha256.strip().lower()
+    if expected_sha256.startswith("sha256:"):
+        expected_sha256 = expected_sha256[len("sha256:") :]
+    if not expected_sha256:
+        return
+    observed_sha256 = _sha256_of_file(filename)
+    if observed_sha256 != expected_sha256:
+        raise ValueError(
+            f"Checksum mismatch for '{filename}': expected SHA256 "
+            f"{expected_sha256}, got {observed_sha256}. "
+            "Please delete the file and try again."
+        )
+
+
 def is_model_zip(downloaded_zip):
     with ZipFile(downloaded_zip) as zip:
-        return any(x == "generic/ms2.pth" for x in zip.namelist())
+        names = set(zip.namelist())
+    return any(
+        name in names
+        for name in (
+            "generic/ms2.pth",
+            "generic/ms2.pt",
+            "generic/ms2.safetensors",
+        )
+    )
 
 
-def download_models(url: str = None, target_path: str = None, overwrite: bool = True):
+def download_models(
+    url: str = None,
+    target_path: str = None,
+    overwrite: bool = True,
+    expected_sha256: str = None,
+):
     """
     Parameters
     ----------
@@ -103,6 +148,11 @@ def download_models(url: str = None, target_path: str = None, overwrite: bool = 
     overwrite : bool, optional
         overwrite old model files.
         Defaults to True.
+
+    expected_sha256 : str, optional
+        Expected SHA256 digest of the model file. If given, the downloaded or
+        copied file is verified and a ``ValueError`` is raised on mismatch.
+        Defaults to None (no verification).
 
     Raises
     ------
@@ -140,6 +190,8 @@ def download_models(url: str = None, target_path: str = None, overwrite: bool = 
         logging.info(f"Copying pretrained models from {url} to {target_path} ...")
         os.makedirs(os.path.dirname(target_path), exist_ok=True)
         shutil.copy(url, target_path)
+    if expected_sha256:
+        _verify_sha256(target_path, expected_sha256)
     logging.info(f"Successfully downloaded pretrained models.")
 
 
@@ -149,7 +201,9 @@ def _download_models(model_zip_file_path: str = None) -> None:
         model_zip_file_path = get_model_zip_file_path()
     os.makedirs(get_pretrain_dir(), exist_ok=True)
     if not os.path.exists(model_zip_file_path):
-        download_models()
+        download_models(expected_sha256=get_model_sha256())
+    else:
+        _verify_sha256(model_zip_file_path, get_model_sha256())
     if not is_model_zip(model_zip_file_path):
         raise ValueError(
             f"Local model file is not a valid zip: {model_zip_file_path}.\n"
