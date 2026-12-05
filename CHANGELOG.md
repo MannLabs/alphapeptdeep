@@ -5,6 +5,14 @@ Follow the changelog format from https://keepachangelog.com/en/1.0.0/.
 
 For later changes, see the [GitHub releases](https://github.com/MannLabs/alphapeptdeep/releases).
 
+## Unreleased
+
+### Changed
+
+- Support NumPy 2.x. The loose requirements no longer cap NumPy below 2, and
+  the stable requirements now use NumPy 2.0.2 with NumPy-2-compatible Numba
+  and pandas versions.
+
 ## 1.1.0
 
 ### Added
