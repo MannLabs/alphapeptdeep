@@ -979,8 +979,12 @@ class ModelInterface(object):
         """
         predict_values[predict_values < self._min_pred_value] = self._min_pred_value
         if self._predict_in_order:
-            self.predict_df.loc[:, self.target_column_to_predict].values[
-                batch_df.index.values[0] : batch_df.index.values[-1] + 1
+            column_index = self.predict_df.columns.get_loc(
+                self.target_column_to_predict
+            )
+            self.predict_df.iloc[
+                batch_df.index.values[0] : batch_df.index.values[-1] + 1,
+                column_index,
             ] = predict_values
         else:
             self.predict_df.loc[batch_df.index, self.target_column_to_predict] = (

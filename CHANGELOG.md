@@ -5,6 +5,14 @@ Follow the changelog format from https://keepachangelog.com/en/1.0.0/.
 
 For later changes, see the [GitHub releases](https://github.com/MannLabs/alphapeptdeep/releases).
 
+## Unreleased
+
+### Fixed
+
+- Avoid write-through `.values` assignments in prediction paths. pandas 3
+  enables copy-on-write, which makes those arrays read-only; `.iloc`
+  assignment works with both pandas 2 and 3.
+
 ## 1.1.0
 
 ### Added
