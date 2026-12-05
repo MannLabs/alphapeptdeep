@@ -5,6 +5,21 @@ Follow the changelog format from https://keepachangelog.com/en/1.0.0/.
 
 For later changes, see the [GitHub releases](https://github.com/MannLabs/alphapeptdeep/releases).
 
+## Unreleased
+
+### Added
+
+- `ModelInterface.load` and `ModelInterface.save` support the safetensors
+  format (`.safetensors`, plain files, streams, and zip members).
+- Pretrained model archives may store weights as `*.safetensors`; the existing
+  `generic/ms2.pth` member names are resolved automatically to the matching
+  safetensors member.
+- `misc/convert_pretrained_models_to_safetensors.py` converts an existing
+  PyTorch pretrained archive into a deterministic safetensors archive and
+  prints its SHA256 digest.
+- `model_zip_sha256` setting to verify the pretrained archive against a
+  published digest.
+
 ## 1.1.0
 
 ### Added

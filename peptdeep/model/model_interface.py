@@ -1,3 +1,4 @@
+import io
 import os
 import numpy as np
 import pandas as pd
@@ -10,13 +11,17 @@ import torch.multiprocessing as mp
 import functools
 import math
 
+from safetensors.torch import load as load_safetensors
+from safetensors.torch import load_file as load_safetensors_file
+from safetensors.torch import save_file as save_safetensors_file
+
 from types import ModuleType
 
 from torch.optim.lr_scheduler import LambdaLR
 # from transformers.optimization import get_cosine_schedule_with_warmup
 
 from zipfile import ZipFile
-from typing import IO, Tuple, List, Union
+from typing import IO, Dict, Iterable, Tuple, List, Union
 from alphabase.yaml_utils import save_yaml, load_yaml
 from alphabase.peptide.precursor import is_precursor_refined
 
@@ -29,6 +34,110 @@ from peptdeep.model.featurize import (
     get_batch_aa_indices,
     get_batch_mod_feature,
 )
+
+
+SAFETENSORS_SUFFIX = ".safetensors"
+_TORCH_MODEL_SUFFIXES = (".pth", ".pt", ".ckpt", ".bin")
+_MODEL_SUFFIXES = (SAFETENSORS_SUFFIX,) + _TORCH_MODEL_SUFFIXES
+
+
+def is_safetensors_path(filename: str) -> bool:
+    """Return True if ``filename`` has a safetensors suffix."""
+    return filename.lower().endswith(SAFETENSORS_SUFFIX)
+
+
+def _looks_like_safetensors(header: bytes) -> bool:
+    """Best-effort detection of the safetensors container from its header.
+
+    A safetensors file starts with the size of the JSON header as a little
+    endian uint64, immediately followed by the JSON object itself. PyTorch
+    checkpoints start with a zip (``PK``) or pickle (``\x80``) signature.
+    """
+    if len(header) < 9 or header.startswith((b"PK", b"\x80")):
+        return False
+    header_size = int.from_bytes(header[:8], "little")
+    return 0 < header_size <= 100 * 1024 * 1024 and header[8:9] == b"{"
+
+
+def load_state_dict_from_stream(stream: IO, device: torch.device) -> Dict:
+    """Load a state dict from a binary stream in safetensors or torch format.
+
+    The format is detected from the stream content, so streams without a file
+    name (for example zip members) are supported as well.
+    """
+    try:
+        position = stream.tell()
+    except (AttributeError, OSError):
+        position = None
+
+    header = stream.read(16)
+    if position is not None:
+        stream.seek(position)
+    else:
+        # The stream cannot be rewound, so keep the already consumed bytes.
+        stream = io.BytesIO(header + stream.read())
+
+    if _looks_like_safetensors(header):
+        return load_safetensors(stream.read())
+    return torch.load(stream, map_location=device)
+
+
+def load_state_dict_from_file(filename: str, device: torch.device) -> Dict:
+    """Load a state dict from a safetensors or PyTorch checkpoint file."""
+    if is_safetensors_path(filename):
+        return load_safetensors_file(filename, device=str(device))
+    with open(filename, "rb") as stream:
+        return load_state_dict_from_stream(stream, device)
+
+
+def save_state_dict(state_dict: Dict[str, torch.Tensor], filename: str) -> None:
+    """Save a state dict as safetensors or PyTorch checkpoint, by suffix."""
+    if is_safetensors_path(filename):
+        # safetensors requires contiguous tensors on CPU (or a single device).
+        state_dict = {
+            key: value.detach().cpu().contiguous() for key, value in state_dict.items()
+        }
+        save_safetensors_file(state_dict, filename)
+    else:
+        torch.save(state_dict, filename)
+
+
+def resolve_model_path_in_zip(
+    member_names: Iterable[str], model_path_in_zip: str = None
+) -> str:
+    """Find a model member in a zip archive.
+
+    If the requested member is not present, the same path with another
+    supported model suffix is tried. This makes it possible to pass
+    ``generic/ms2.pth`` for an archive that stores ``generic/ms2.safetensors``
+    (and vice versa).
+    """
+    member_names = list(member_names)
+    if model_path_in_zip is None:
+        candidates = [
+            name for name in member_names if name.lower().endswith(_MODEL_SUFFIXES)
+        ]
+        if len(candidates) != 1:
+            raise ValueError(
+                "Cannot determine the model file in the zip archive. "
+                f"Please pass model_path_in_zip explicitly. Candidates: {candidates}"
+            )
+        return candidates[0]
+
+    if model_path_in_zip in member_names:
+        return model_path_in_zip
+
+    base_path = os.path.splitext(model_path_in_zip)[0]
+    for suffix in _MODEL_SUFFIXES:
+        candidate = base_path + suffix
+        if candidate in member_names:
+            return candidate
+
+    raise KeyError(
+        f"Model file '{model_path_in_zip}' not found in the zip archive, "
+        f"and no member with a supported model suffix ({', '.join(_MODEL_SUFFIXES)}) was found. "
+        f"Archive members: {member_names}"
+    )
 
 
 class LR_SchedulerInterface(object):
@@ -449,7 +558,7 @@ class ModelInterface(object):
             lr_scheduler.step(epoch=epoch, loss=np.mean(batch_cost))
             if verbose:
                 print(
-                    f"[Training] Epoch={epoch+1}, lr={lr_scheduler.get_last_lr()[0]}, loss={np.mean(batch_cost)}"
+                    f"[Training] Epoch={epoch + 1}, lr={lr_scheduler.get_last_lr()[0]}, loss={np.mean(batch_cost)}"
                 )
             continue_training = self.callback_handler.epoch_callback(
                 epoch=epoch, epoch_loss=np.mean(batch_cost)
@@ -505,7 +614,7 @@ class ModelInterface(object):
                     )
                 if verbose:
                     print(
-                        f"[Training] Epoch={epoch+1}, Mean Loss={np.mean(batch_cost)}"
+                        f"[Training] Epoch={epoch + 1}, Mean Loss={np.mean(batch_cost)}"
                     )
 
                 continue_training = self.callback_handler.epoch_callback(
@@ -618,7 +727,7 @@ class ModelInterface(object):
             dir = "./"
         if not os.path.exists(dir):
             os.makedirs(dir)
-        torch.save(self.model.state_dict(), filename)
+        save_state_dict(self.model.state_dict(), filename)
         with open(filename + ".txt", "w") as f:
             f.write(str(self.model))
         save_yaml(filename + ".model_const.yaml", model_const)
@@ -627,7 +736,8 @@ class ModelInterface(object):
 
     def load(self, model_file: Tuple[str, IO], model_path_in_zip: str = None, **kwargs):
         """
-        Load a model specified in a zip file, a text file or a file stream.
+        Load a model specified in a zip file, a safetensors file, a PyTorch
+        checkpoint file or a file stream.
         """
         # TODO load tf.keras.Model
         if isinstance(model_file, str):
@@ -635,7 +745,7 @@ class ModelInterface(object):
             if model_file.lower().endswith(".zip"):
                 self._load_model_from_zipfile(model_file, model_path_in_zip)
             else:
-                self._load_model_from_pytorchfile(model_file)
+                self._load_model_from_file(model_file)
         else:
             self._load_model_from_stream(model_file)
 
@@ -717,11 +827,14 @@ class ModelInterface(object):
         """
         return torch.tensor(data, dtype=dtype, device=self.device)
 
-    def _load_model_from_zipfile(self, model_file, model_path_in_zip):
+    def _load_model_from_zipfile(self, model_file, model_path_in_zip=None):
         try:
             with ZipFile(model_file) as model_zip:
-                with model_zip.open(model_path_in_zip, "r") as pt_file:
-                    self._load_model_from_stream(pt_file)
+                model_path_in_zip = resolve_model_path_in_zip(
+                    model_zip.namelist(), model_path_in_zip
+                )
+                with model_zip.open(model_path_in_zip, "r") as model_stream:
+                    self._load_model_from_stream(model_stream)
         except Exception as e:
             raise ValueError(
                 f"Error loading model from zip file: {e}.\n"
@@ -729,14 +842,20 @@ class ModelInterface(object):
                 f"\nOr: download the model manually (cf. Readme)"
             ) from e
 
+    def _load_model_from_file(self, model_file):
+        with open(model_file, "rb") as stream:
+            self._load_model_from_stream(stream)
+
     def _load_model_from_pytorchfile(self, model_file):
-        with open(model_file, "rb") as pt_file:
-            self._load_model_from_stream(pt_file)
+        self._load_model_from_file(model_file)
 
     def _load_model_from_stream(self, stream):
         (missing_keys, unexpect_keys) = self.model.load_state_dict(
-            torch.load(stream, map_location=self.device), strict=False
+            load_state_dict_from_stream(stream, self.device), strict=False
         )
+        self._report_state_dict_load_result(missing_keys, unexpect_keys)
+
+    def _report_state_dict_load_result(self, missing_keys, unexpect_keys):
         if len(missing_keys) > 0:
             logging.warn(
                 f"nn parameters {missing_keys} are MISSING while loading models in {self.__class__}"
@@ -781,7 +900,7 @@ class ModelInterface(object):
             self.callback_handler.batch_callback(i // batch_size, batch_cost[-1])
         if verbose_each_epoch:
             batch_tqdm.set_description(
-                f"Epoch={epoch+1}, batch={len(batch_cost)}, loss={batch_cost[-1]:.4f}"
+                f"Epoch={epoch + 1}, batch={len(batch_cost)}, loss={batch_cost[-1]:.4f}"
             )
         return batch_cost
 
@@ -812,7 +931,7 @@ class ModelInterface(object):
                 self.callback_handler.batch_callback(i // batch_size, batch_cost[-1])
             if verbose_each_epoch:
                 batch_tqdm.set_description(
-                    f"Epoch={epoch+1}, nAA={nAA}, batch={len(batch_cost)}, loss={batch_cost[-1]:.4f}"
+                    f"Epoch={epoch + 1}, nAA={nAA}, batch={len(batch_cost)}, loss={batch_cost[-1]:.4f}"
                 )
         return batch_cost
 

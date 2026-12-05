@@ -12,6 +12,11 @@ PEPTDEEP_HOME: "~/peptdeep" # ~ refers to user folder (e.g. C:/Users/username)
 local_model_zip_name: "pretrained_models_v3.zip"
 local_hla_model_zip_name: "hla_model.zip"
 
+# Optional SHA256 digest (optionally prefixed with "sha256:") of the
+# pretrained model zip. Leave empty to disable verification. When set, the
+# downloaded/copied archive is verified before it is used.
+model_zip_sha256: ""
+
 # overwritable config
 model_url: "https://github.com/MannLabs/alphapeptdeep/releases/download/pre-trained-models/pretrained_models_v3.zip"
 hla_model_url: "https://github.com/MannLabs/alphapeptdeep/releases/download/pre-trained-models/hla_model.zip"

@@ -730,7 +730,9 @@ class pDeepModel(model_interface.ModelInterface):
         return np.median(nce_list), instrument
 
     def _load_model_from_stream(self, stream):
-        to_be_loaded_state_dict = torch.load(stream, map_location=self.device)
+        to_be_loaded_state_dict = model_interface.load_state_dict_from_stream(
+            stream, self.device
+        )
         if "_supported_charged_frag_types" in to_be_loaded_state_dict:
             loaded_charged_frag_types = to_be_loaded_state_dict[
                 "_supported_charged_frag_types"
