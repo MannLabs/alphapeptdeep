@@ -9,7 +9,6 @@ from tqdm import tqdm
 
 from alphabase.peptide.fragment import (
     init_fragment_by_precursor_dataframe,
-    update_sliced_fragment_dataframe,
     get_sliced_fragment_dataframe,
     get_charged_frag_types,
     sort_charged_frag_types,
@@ -529,11 +528,11 @@ class pDeepModel(model_interface.ModelInterface):
                 batch_df.frag_start_idx.values[0] : batch_df.frag_stop_idx.values[-1], :
             ] = predicts.reshape((-1, len(self.charged_frag_types)))
         else:
-            update_sliced_fragment_dataframe(
-                self.predict_df,
-                self.predict_df.to_numpy(copy=True),
-                predicts.reshape((-1, len(self.charged_frag_types))),
-                batch_df[["frag_start_idx", "frag_stop_idx"]].values,
+            # Each batch has one peptide length, but its fragment ranges can be disjoint.
+            starts = batch_df.frag_start_idx.to_numpy(dtype=np.intp)[:, None]
+            fragment_rows = starts + np.arange(predicts.shape[1])
+            self.predict_df.iloc[fragment_rows.ravel(), :] = predicts.reshape(
+                -1, len(self.charged_frag_types)
             )
 
     def _adapt_model_prediction_head(self):
