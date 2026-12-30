@@ -3,7 +3,7 @@ pythonnet; sys_platform=='win32'
 
 click
 pandas<3 # test: tolerate_version
-numpy<2  # test: tolerate_version
+numpy  # numpy>=2 is supported (1.x also works)
 torch
 tqdm
 numba

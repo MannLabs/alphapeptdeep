@@ -7,6 +7,12 @@ For later changes, see the [GitHub releases](https://github.com/MannLabs/alphape
 
 ## Unreleased
 
+### Changed
+
+- Support NumPy 2.x. The loose requirements no longer cap NumPy below 2, and
+  the stable requirements now use NumPy 2.0.2 with NumPy-2-compatible Numba
+  and pandas versions.
+
 ### Fixed
 
 - Avoid write-through `.values` assignments in prediction paths. pandas 3
