@@ -525,7 +525,7 @@ class pDeepModel(model_interface.ModelInterface):
         predicts = predicts[:, :, columns_mask]
 
         if self._predict_in_order:
-            self.predict_df.values[
+            self.predict_df.iloc[
                 batch_df.frag_start_idx.values[0] : batch_df.frag_stop_idx.values[-1], :
             ] = predicts.reshape((-1, len(self.charged_frag_types)))
         else:
