@@ -13,6 +13,12 @@ For later changes, see the [GitHub releases](https://github.com/MannLabs/alphape
   the stable requirements now use NumPy 2.0.2 with NumPy-2-compatible Numba
   and pandas versions.
 
+### Fixed
+
+- Avoid write-through `.values` assignments in prediction paths. pandas 3
+  enables copy-on-write, which makes those arrays read-only; `.iloc`
+  assignment works with both pandas 2 and 3.
+
 ## 1.1.0
 
 ### Added
